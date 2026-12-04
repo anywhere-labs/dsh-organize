@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Plugin Organize",
+    "description": "Adds an Organize tab to Plugins with custom categories, drag-and-drop or menu grouping, and status filters.",
+    "detail": "docs/DETAIL.md"
+  }
+}

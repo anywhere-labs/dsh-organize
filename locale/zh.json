@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "插件整理",
+    "description": "在插件页添加“整理”标签页，支持自定义分类、鼠标拖拽归类、下拉多选分组与状态筛选。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}
