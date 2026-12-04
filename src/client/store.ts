@@ -57,6 +57,7 @@ export const MIN_SIDEBAR_WIDTH = 220
 export const MAX_SIDEBAR_WIDTH = 520
 
 export const DESKTOP_CATEGORY_ID = 'preset-desktop'
+export const NEXT_PRESET_CATEGORY_ID = DESKTOP_CATEGORY_ID
 export const BETA_CATEGORY_ID = 'preset-beta'
 export const OFFICIAL_BUILTIN_CATEGORY_ID = 'preset-official-builtin'
 export const ORGANIZE_DRAG_MIME = 'application/x-dsh-organize-plugin'
@@ -145,9 +146,21 @@ export function bundlePluginId(packageName: string): string {
 }
 
 export function presetCategoryName(kind: PresetCategoryKind, zh: boolean): string {
-  if (kind === 'desktop') return zh ? '桌面预设' : 'Desktop Presets'
+  if (kind === 'desktop') return zh ? 'next 预设' : 'Next Presets'
   if (kind === 'beta') return zh ? 'Beta 插件' : 'Beta Plugins'
   return zh ? '内置插件配置' : 'Built-in Configuration'
+}
+
+const LEGACY_NEXT_PRESET_NAMES = new Set([
+  '内置插件',
+  'Desktop Built-in',
+  '桌面预设',
+  'Desktop Presets',
+])
+
+export interface OrganizeStateOptions {
+  /** Only Next edition includes the "next 预设" preset category. Defaults to false. */
+  readonly nextEdition?: boolean
 }
 
 export interface OrganizePlacement {
@@ -251,29 +264,37 @@ function uniqueIds(ids: readonly string[]): string[] {
   return result
 }
 
-export function createDefaultOrganizeState(zh: boolean, seeds: PresetSeeds): OrganizeState {
+export function createDefaultOrganizeState(
+  zh: boolean,
+  seeds: PresetSeeds,
+  options: OrganizeStateOptions = {},
+): OrganizeState {
+  const categories: OrganizeCategory[] = []
+  if (options.nextEdition === true) {
+    categories.push({
+      id: DESKTOP_CATEGORY_ID,
+      name: presetCategoryName('desktop', zh),
+      preset: 'desktop',
+      pluginIds: uniqueIds(seeds.desktopIds),
+    })
+  }
+  categories.push(
+    {
+      id: BETA_CATEGORY_ID,
+      name: presetCategoryName('beta', zh),
+      preset: 'beta',
+      pluginIds: uniqueIds(seeds.betaIds),
+    },
+    {
+      id: OFFICIAL_BUILTIN_CATEGORY_ID,
+      name: presetCategoryName('official', zh),
+      preset: 'official',
+      pluginIds: uniqueIds(seeds.officialIds),
+    },
+  )
   return {
     version: 1,
-    categories: [
-      {
-        id: DESKTOP_CATEGORY_ID,
-        name: presetCategoryName('desktop', zh),
-        preset: 'desktop',
-        pluginIds: uniqueIds(seeds.desktopIds),
-      },
-      {
-        id: BETA_CATEGORY_ID,
-        name: presetCategoryName('beta', zh),
-        preset: 'beta',
-        pluginIds: uniqueIds(seeds.betaIds),
-      },
-      {
-        id: OFFICIAL_BUILTIN_CATEGORY_ID,
-        name: presetCategoryName('official', zh),
-        preset: 'official',
-        pluginIds: uniqueIds(seeds.officialIds),
-      },
-    ],
+    categories,
     dismissedPresetPlugins: {},
   }
 }
@@ -284,20 +305,49 @@ function seedForPreset(kind: PresetCategoryKind, seeds: PresetSeeds): readonly s
   return seeds.officialIds
 }
 
-/** Merge newly discovered Desktop, Beta, or official built-in plugins into their preset categories unless dismissed. */
-export function syncPresetCategories(state: OrganizeState, seeds: PresetSeeds): OrganizeState {
+/**
+ * Merge newly discovered Next preset, Beta, or official built-in plugins into their preset categories
+ * unless dismissed. On non-Next editions, removes any persisted desktop/Next preset category.
+ */
+export function syncPresetCategories(
+  state: OrganizeState,
+  seeds: PresetSeeds,
+  options: OrganizeStateOptions = {},
+): OrganizeState {
+  const includeNextPreset = options.nextEdition === true
   let changed = false
-  const categories = state.categories.map(category => {
-    if (!category.preset) return category
+  const removedIds = new Set<string>()
+  const categories: OrganizeCategory[] = []
+
+  for (const category of state.categories) {
+    if (!includeNextPreset && category.preset === 'desktop') {
+      changed = true
+      removedIds.add(category.id)
+      continue
+    }
+    if (!category.preset) {
+      categories.push(category)
+      continue
+    }
     const seed = seedForPreset(category.preset, seeds)
     const dismissed = new Set(state.dismissedPresetPlugins[category.id] ?? [])
     const existing = new Set(category.pluginIds)
     const additions = seed.filter(id => !existing.has(id) && !dismissed.has(id))
-    if (additions.length === 0) return category
+    if (additions.length === 0) {
+      categories.push(category)
+      continue
+    }
     changed = true
-    return { ...category, pluginIds: [...category.pluginIds, ...additions] }
-  })
-  return changed ? { ...state, categories } : state
+    categories.push({ ...category, pluginIds: [...category.pluginIds, ...additions] })
+  }
+
+  if (!changed) return state
+  if (removedIds.size === 0) return { ...state, categories }
+  const dismissedPresetPlugins: Record<string, readonly string[]> = {}
+  for (const [key, value] of Object.entries(state.dismissedPresetPlugins)) {
+    if (!removedIds.has(key)) dismissedPresetPlugins[key] = value
+  }
+  return { ...state, categories, dismissedPresetPlugins }
 }
 
 function parsePersistedState(raw: string, zh: boolean): OrganizeState | undefined {
@@ -322,7 +372,7 @@ function parsePersistedState(raw: string, zh: boolean): OrganizeState | undefine
       ? cat.preset
       : undefined
     const rawName = cat.name.trim()
-    const name = preset === 'desktop' && (rawName === '内置插件' || rawName === 'Desktop Built-in')
+    const name = preset === 'desktop' && LEGACY_NEXT_PRESET_NAMES.has(rawName)
       ? presetCategoryName('desktop', zh)
       : rawName
     const pluginIds = Array.isArray(cat.pluginIds)
@@ -351,16 +401,17 @@ export function loadOrganizeState(
   zh: boolean,
   seeds: PresetSeeds,
   storage: StorageLike | undefined = defaultStorage(),
+  options: OrganizeStateOptions = {},
 ): OrganizeState {
-  if (!storage) return createDefaultOrganizeState(zh, seeds)
+  if (!storage) return createDefaultOrganizeState(zh, seeds, options)
   try {
     const raw = storage.getItem(ORGANIZE_STATE_STORAGE_KEY)
-    if (!raw) return createDefaultOrganizeState(zh, seeds)
+    if (!raw) return createDefaultOrganizeState(zh, seeds, options)
     const parsed = parsePersistedState(raw, zh)
-    if (!parsed) return createDefaultOrganizeState(zh, seeds)
-    return syncPresetCategories(parsed, seeds)
+    if (!parsed) return createDefaultOrganizeState(zh, seeds, options)
+    return syncPresetCategories(parsed, seeds, options)
   } catch {
-    return createDefaultOrganizeState(zh, seeds)
+    return createDefaultOrganizeState(zh, seeds, options)
   }
 }
 
@@ -633,6 +684,66 @@ export function filterPlugins(
   })
 }
 
+export type SidebarPluginGroupKey = 'uncategorized' | 'categorized' | 'disabled'
+
+export interface SidebarPluginGroup {
+  readonly key: SidebarPluginGroupKey
+  readonly entries: readonly OrganizePluginEntry[]
+}
+
+function categorizedPluginIdSet(state: OrganizeState): Set<string> {
+  const ids = new Set<string>()
+  for (const category of state.categories) {
+    for (const id of category.pluginIds) ids.add(id)
+  }
+  return ids
+}
+
+/**
+ * Order left-sidebar plugins as:
+ * 1. Enabled & uncategorized ("未分类")
+ * 2. Enabled & categorized ("已分类")
+ * 3. Disabled ("未启用", uncategorized before categorized)
+ */
+export function sortSidebarPlugins(
+  plugins: readonly OrganizePluginEntry[],
+  state: OrganizeState,
+): OrganizePluginEntry[] {
+  const categorizedIds = categorizedPluginIdSet(state)
+  const rank = (entry: OrganizePluginEntry): number => {
+    const categorized = categorizedIds.has(entry.id)
+    if (entry.enabled) return categorized ? 1 : 0
+    return categorized ? 3 : 2
+  }
+  return [...plugins].sort((left, right) => rank(left) - rank(right))
+}
+
+/** Partition left-sidebar plugins into non-empty groups in strict order: uncategorized -> categorized -> disabled. */
+export function groupSidebarPlugins(
+  plugins: readonly OrganizePluginEntry[],
+  state: OrganizeState,
+): SidebarPluginGroup[] {
+  const categorizedIds = categorizedPluginIdSet(state)
+  const ordered = sortSidebarPlugins(plugins, state)
+  const uncategorized: OrganizePluginEntry[] = []
+  const categorized: OrganizePluginEntry[] = []
+  const disabled: OrganizePluginEntry[] = []
+  for (const entry of ordered) {
+    if (!entry.enabled) {
+      disabled.push(entry)
+    } else if (categorizedIds.has(entry.id)) {
+      categorized.push(entry)
+    } else {
+      uncategorized.push(entry)
+    }
+  }
+  const groups: SidebarPluginGroup[] = []
+  if (uncategorized.length > 0) groups.push({ key: 'uncategorized', entries: uncategorized })
+  if (categorized.length > 0) groups.push({ key: 'categorized', entries: categorized })
+  if (disabled.length > 0) groups.push({ key: 'disabled', entries: disabled })
+  return groups
+}
+
 export interface BuildCatalogInput {
   readonly bundles: readonly BundleInfo[]
   readonly officialItems: readonly BuiltinSlotItem[]
@@ -640,6 +751,8 @@ export interface BuildCatalogInput {
   readonly betaBundleNames: readonly string[]
   readonly resolveText: (text: unknown) => string
   readonly desktop?: boolean
+  /** Only Next edition tags Next built-in items/bundles and seeds the "next 预设" category. Defaults to false. */
+  readonly nextEdition?: boolean
 }
 
 export interface BuiltCatalog {
@@ -660,8 +773,8 @@ function bundleStatusIssue(pkg: BundleInfo): 'problem' | 'not-running' | undefin
 }
 
 /**
- * Project Desktop built-in plugins, Beta plugins, official built-in configuration items,
- * and remaining installed/official bundles into a unified, lightweight catalog.
+ * Project Next preset plugins (when running on Next edition), Beta plugins, official built-in
+ * configuration items, and remaining installed/official bundles into a unified, lightweight catalog.
  */
 export function buildPluginCatalog({
   bundles,
@@ -670,6 +783,7 @@ export function buildPluginCatalog({
   betaBundleNames,
   resolveText,
   desktop = true,
+  nextEdition = false,
 }: BuildCatalogInput): BuiltCatalog {
   const betaSet = new Set(betaBundleNames)
   const entries: OrganizePluginEntry[] = []
@@ -678,8 +792,8 @@ export function buildPluginCatalog({
   const officialIds: string[] = []
   const seen = new Set<string>()
 
-  // 1. Desktop built-in bundle (Remote Control) if available in the Host bundle list.
-  const remoteBundle = bundles.find(pkg => pkg.name === REMOTE_CONTROL_BUNDLE)
+  // 1. Next preset built-in bundle (Remote Control) — only tagged & seeded on Next edition.
+  const remoteBundle = nextEdition ? bundles.find(pkg => pkg.name === REMOTE_CONTROL_BUNDLE) : undefined
   if (remoteBundle) {
     const id = bundlePluginId(remoteBundle.name)
     seen.add(id)
@@ -709,25 +823,27 @@ export function buildPluginCatalog({
     })
   }
 
-  // 2. Desktop built-in feature items (Computer Use (Next), dsh-organize).
-  for (const item of desktopItems) {
-    if (!item.id) continue
-    const id = itemPluginId(item.id)
-    if (seen.has(id)) continue
-    seen.add(id)
-    desktopIds.push(id)
-    entries.push({
-      id,
-      kind: 'item',
-      rawId: item.id,
-      title: item.title,
-      ...(item.description ? { description: item.description } : {}),
-      enabled: item.enabled,
-      builtin: false,
-      desktopBuiltin: true,
-      beta: false,
-      experimental: false,
-    })
+  // 2. Next preset feature items (Computer Use (Next), dsh-organize) — only included on Next edition.
+  if (nextEdition) {
+    for (const item of desktopItems) {
+      if (!item.id) continue
+      const id = itemPluginId(item.id)
+      if (seen.has(id)) continue
+      seen.add(id)
+      desktopIds.push(id)
+      entries.push({
+        id,
+        kind: 'item',
+        rawId: item.id,
+        title: item.title,
+        ...(item.description ? { description: item.description } : {}),
+        enabled: item.enabled,
+        builtin: false,
+        desktopBuiltin: true,
+        beta: false,
+        experimental: false,
+      })
+    }
   }
 
   // 3. Official built-in configuration items (`plugins.item`: subagent, web-search, agent-loop, shell).
@@ -753,7 +869,8 @@ export function buildPluginCatalog({
 
   // 4. Beta group bundles & all other visible bundles.
   const visibleBundles = bundles.filter(pkg => {
-    if (HIDDEN_BUNDLES.has(pkg.name) || MARKET_BUNDLES.has(pkg.name) || pkg.name === REMOTE_CONTROL_BUNDLE) return false
+    if (HIDDEN_BUNDLES.has(pkg.name) || MARKET_BUNDLES.has(pkg.name)) return false
+    if (nextEdition && pkg.name === REMOTE_CONTROL_BUNDLE) return false
     if (!desktop && DESKTOP_ONLY_BUNDLES.has(pkg.name)) return false
     const anyRowRunning = pkg.rows.some((row: unknown) => (row as { readonly enabled?: boolean }).enabled === true)
     const listedByDefault = pkg.listedByDefault !== false || pkg.enabled || pkg.installed || anyRowRunning || betaSet.has(pkg.name)

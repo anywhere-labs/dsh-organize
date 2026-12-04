@@ -103,6 +103,28 @@ const STYLES = `
   gap: 2px;
 }
 
+.dshOrgPluginGroupLabel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 8px 4px;
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-tertiary);
+  user-select: none;
+}
+
+.dshOrgPluginGroupLabel:first-child {
+  padding-top: 2px;
+}
+
+.dshOrgPluginGroupCount {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+
 .dshOrgPluginRow {
   display: flex;
   align-items: center;

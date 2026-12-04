@@ -1,5 +1,6 @@
 /** Main "整理 / Organize" tab view: VS Code-style left plugin column + right collapsible category list workspace. */
 import {
+  Fragment,
   useCallback,
   useEffect,
   useId,
@@ -49,6 +50,7 @@ import {
   deleteCategories,
   deleteCategory,
   filterPlugins,
+  groupSidebarPlugins,
   insertPluginIntoCategory,
   isCategoryItemsLocked,
   loadOrganizeState,
@@ -73,6 +75,7 @@ import {
   type OrganizeFilter,
   type OrganizePluginEntry,
   type OrganizeState,
+  type SidebarPluginGroupKey,
 } from './store.ts'
 
 const COMPUTER_USE_PROVIDER = '@deepseek-ai/dsh-experimental-computer-use-cua-driver-native'
@@ -137,6 +140,27 @@ function readBetaGroupBundles(ctx: OrganizeClientContext, fallbackBetaBundles: r
   const injected = betaEntry?.inject?.()?.bundles
   if (Array.isArray(injected) && injected.length > 0) return injected
   return fallbackBetaBundles
+}
+
+/** Detect whether the host shell is DSH Next (Desktop Next), which owns the "next 预设" preset category. */
+export function detectNextEdition(
+  ctx: OrganizeClientContext,
+  fallbackBetaBundles: readonly string[] = [],
+): boolean {
+  if (fallbackBetaBundles.length > 0) return true
+  const groups = readSlotEntries(ctx, 'plugins.group')
+  if (groups.some(entry => entry.options?.id === 'beta' || entry.options?.id?.startsWith('desktop-next'))) {
+    return true
+  }
+  const items = readSlotEntries(ctx, 'plugins.item')
+  if (items.some(entry => entry.options?.id === COMPUTER_USE_ITEM_ID || entry.options?.id?.startsWith('desktop-next-'))) {
+    return true
+  }
+  const hidden = readSlotEntries(ctx, 'plugins.item.hidden')
+  if (hidden.some(entry => entry.options?.key === COMPUTER_USE_ITEM_ID || entry.options?.key?.startsWith('desktop-next-'))) {
+    return true
+  }
+  return false
 }
 
 type ActiveDrag =
@@ -250,6 +274,7 @@ export interface OrganizePanelProps {
   readonly organizeDescriptionText: string
   readonly organizeEnabled: boolean
   readonly includeDesktopItems?: boolean
+  readonly nextEdition?: boolean
   readonly renderItemArtwork?: CustomItemArtworkRenderer | undefined
   readonly onSetOrganizeEnabled?: (enabled: boolean) => void
   readonly openPackage?: (name: string) => void
@@ -262,6 +287,7 @@ export function OrganizePanel({
   organizeDescriptionText,
   organizeEnabled,
   includeDesktopItems = true,
+  nextEdition,
   renderItemArtwork,
   onSetOrganizeEnabled,
   openPackage,
@@ -341,23 +367,38 @@ export function OrganizePanel({
     () => readBetaGroupBundles(context, betaBundles),
     [context, betaBundles, slotTick],
   )
-  const desktopItems = useMemo<readonly DesktopBuiltinPluginInput[]>(() => (includeDesktopItems ? [
-    {
-      id: COMPUTER_USE_ITEM_ID,
-      title: t('Computer Use（Next）', 'Computer Use (Next)'),
-      description: t(
-        '让 AI 查看屏幕、操作鼠标和键盘，支持 macOS、Windows 和 Linux。',
-        'Let AI view the screen and control mouse and keyboard on macOS, Windows and Linux.',
-      ),
-      enabled: computerUseRow?.enabled ?? false,
-    },
-    {
-      id: ORGANIZE_ITEM_ID,
-      title: t('插件整理', 'Plugin Organize'),
-      description: organizeDescriptionText,
-      enabled: organizeEnabled,
-    },
-  ] : []), [computerUseRow?.enabled, includeDesktopItems, organizeDescriptionText, organizeEnabled, t])
+  const hasNextComputerUseSlot = useMemo(() => (
+    readSlotEntries(context, 'plugins.item').some(entry => entry.options?.id === COMPUTER_USE_ITEM_ID)
+    || readSlotEntries(context, 'plugins.item.hidden').some(entry => entry.options?.key === COMPUTER_USE_ITEM_ID)
+  ), [context, slotTick])
+  const isNextEdition = useMemo(
+    () => nextEdition ?? (includeDesktopItems || detectNextEdition(context, betaBundles)),
+    [betaBundles, context, includeDesktopItems, nextEdition, slotTick],
+  )
+  const desktopItems = useMemo<readonly DesktopBuiltinPluginInput[]>(() => {
+    if (!isNextEdition) return []
+    const items: DesktopBuiltinPluginInput[] = []
+    if (includeDesktopItems || hasNextComputerUseSlot) {
+      items.push({
+        id: COMPUTER_USE_ITEM_ID,
+        title: t('Computer Use（Next）', 'Computer Use (Next)'),
+        description: t(
+          '让 AI 查看屏幕、操作鼠标和键盘，支持 macOS、Windows 和 Linux。',
+          'Let AI view the screen and control mouse and keyboard on macOS, Windows and Linux.',
+        ),
+        enabled: computerUseRow?.enabled ?? false,
+      })
+    }
+    if (includeDesktopItems) {
+      items.push({
+        id: ORGANIZE_ITEM_ID,
+        title: t('插件整理', 'Plugin Organize'),
+        description: organizeDescriptionText,
+        enabled: organizeEnabled,
+      })
+    }
+    return items
+  }, [computerUseRow?.enabled, hasNextComputerUseSlot, includeDesktopItems, isNextEdition, organizeDescriptionText, organizeEnabled, t])
 
   const resolveText = useCallback(
     (text: unknown): string => {
@@ -379,22 +420,33 @@ export function OrganizePanel({
       betaBundleNames: effectiveBetaBundles,
       resolveText,
       desktop: true,
+      nextEdition: isNextEdition,
     }),
-    [bundles, officialItems, desktopItems, effectiveBetaBundles, resolveText],
+    [bundles, officialItems, desktopItems, effectiveBetaBundles, resolveText, isNextEdition],
   )
 
   const [state, setState] = useState<OrganizeState>(() =>
-    loadOrganizeState(zh, catalog.seeds),
+    loadOrganizeState(zh, catalog.seeds, undefined, { nextEdition: isNextEdition }),
   )
+  const prevNextEditionRef = useRef(isNextEdition)
 
-  // Sync newly discovered Desktop, Beta, or official built-in plugins into their preset categories without overwriting user edits.
+  // Sync newly discovered Next preset, Beta, or official built-in plugins into their preset categories without overwriting user edits.
   useEffect(() => {
+    const becameNext = !prevNextEditionRef.current && isNextEdition
+    prevNextEditionRef.current = isNextEdition
     setState(prev => {
-      const next = syncPresetCategories(prev, catalog.seeds)
+      if (becameNext && !prev.categories.some(category => category.preset === 'desktop')) {
+        const loaded = loadOrganizeState(zh, catalog.seeds, undefined, { nextEdition: true })
+        if (loaded.categories.some(category => category.preset === 'desktop')) {
+          saveOrganizeState(loaded)
+          return loaded
+        }
+      }
+      const next = syncPresetCategories(prev, catalog.seeds, { nextEdition: isNextEdition })
       if (next !== prev) saveOrganizeState(next)
       return next
     })
-  }, [catalog.seeds])
+  }, [catalog.seeds, isNextEdition, zh])
 
   // Keep selected category IDs valid when categories change.
   useEffect(() => {
@@ -432,6 +484,17 @@ export function OrganizePanel({
     () => filterPlugins(catalog.entries, filter, query),
     [catalog.entries, filter, query],
   )
+
+  const sidebarGroups = useMemo(
+    () => groupSidebarPlugins(filteredPlugins, state),
+    [filteredPlugins, state],
+  )
+
+  const sidebarGroupLabel = useCallback((key: SidebarPluginGroupKey): string => {
+    if (key === 'uncategorized') return t('未分类', 'Uncategorized')
+    if (key === 'categorized') return t('已分类', 'Categorized')
+    return t('未启用', 'Disabled')
+  }, [t])
 
   const handleToggleEntryEnabled = useCallback(async (entry: OrganizePluginEntry, enabled: boolean) => {
     if (entry.kind === 'item') {
@@ -792,28 +855,40 @@ export function OrganizePanel({
           <ul className="dshOrgPluginList" data-dsh-organize-source-list>
             {loading && catalog.entries.length === 0 ? (
               <li className="dshOrgEmpty">{t('正在加载插件…', 'Loading plugins…')}</li>
-            ) : filteredPlugins.length === 0 ? (
+            ) : sidebarGroups.length === 0 ? (
               <li className="dshOrgEmpty">{t('没有匹配的插件', 'No matching plugins')}</li>
             ) : (
-              filteredPlugins.map(entry => (
-                <SidebarPluginRow
-                  key={entry.id}
-                  entry={entry}
-                  categories={state.categories}
-                  memberCategoryIds={categoryIdsForPlugin(state, entry.id)}
-                  dragging={activeDrag?.kind === 'catalog-plugin' && activeDrag.pluginId === entry.id}
-                  renderItemArtwork={renderItemArtwork}
-                  t={t}
-                  onPointerDown={event => {
-                    if ((event.target as HTMLElement | null)?.closest('button, [role="menu"]')) return
-                    startPointerDrag(event, { kind: 'catalog-plugin', pluginId: entry.id, label: entry.title })
-                  }}
-                  onToggleCategory={categoryId => { handleToggleMembership(categoryId, entry.id) }}
-                  onCreateCategoryWithPlugin={() => {
-                    setDialog({ mode: 'create', initialPluginId: entry.id, value: '' })
-                  }}
-                  onOpen={() => { handleOpenEntry(entry) }}
-                />
+              sidebarGroups.map(group => (
+                <Fragment key={group.key}>
+                  <li
+                    className="dshOrgPluginGroupLabel"
+                    role="presentation"
+                    data-organize-sidebar-group={group.key}
+                  >
+                    <span>{sidebarGroupLabel(group.key)}</span>
+                    <span className="dshOrgPluginGroupCount">{group.entries.length}</span>
+                  </li>
+                  {group.entries.map(entry => (
+                    <SidebarPluginRow
+                      key={entry.id}
+                      entry={entry}
+                      categories={state.categories}
+                      memberCategoryIds={categoryIdsForPlugin(state, entry.id)}
+                      dragging={activeDrag?.kind === 'catalog-plugin' && activeDrag.pluginId === entry.id}
+                      renderItemArtwork={renderItemArtwork}
+                      t={t}
+                      onPointerDown={event => {
+                        if ((event.target as HTMLElement | null)?.closest('button, [role="menu"]')) return
+                        startPointerDrag(event, { kind: 'catalog-plugin', pluginId: entry.id, label: entry.title })
+                      }}
+                      onToggleCategory={categoryId => { handleToggleMembership(categoryId, entry.id) }}
+                      onCreateCategoryWithPlugin={() => {
+                        setDialog({ mode: 'create', initialPluginId: entry.id, value: '' })
+                      }}
+                      onOpen={() => { handleOpenEntry(entry) }}
+                    />
+                  ))}
+                </Fragment>
               ))
             )}
           </ul>
@@ -1183,7 +1258,7 @@ function PluginEntryTags({ entry, t }: {
     <>
       {entry.experimental ? <Tag className="dshOrgBadge" tone="info">{t('实验性', 'Experimental')}</Tag> : null}
       {entry.beta && !entry.experimental ? <Tag className="dshOrgBadge">Beta</Tag> : null}
-      {entry.desktopBuiltin ? <Tag className="dshOrgBadge">{t('桌面预设', 'Preset')}</Tag> : null}
+      {entry.desktopBuiltin ? <Tag className="dshOrgBadge">{t('next 预设', 'Next Preset')}</Tag> : null}
       {entry.builtin ? <Tag className="dshOrgBadge">{t('配置', 'Config')}</Tag> : null}
       {entry.statusIssue === 'not-running'
         ? <Tag className="dshOrgBadge" tone="danger">{t('未运行', 'Not running')}</Tag>

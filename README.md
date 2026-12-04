@@ -8,7 +8,7 @@ A pure-frontend plugin organizer bundle for [DeepSeek Harness (DSH)](https://git
 
 ## Features
 
-- **Organize tab in Plugins**: Resizable left plugin list (persisted in `localStorage`) with search, status filters (`All` / `On` / `Off`), package names, and official badges (`Experimental`, `Beta`, `Preset`, `Config`).
+- **Organize tab in Plugins**: Resizable left plugin list (persisted in `localStorage`) ordered by Uncategorized → Categorized → Disabled, with search, status filters (`All` / `On` / `Off`), package names, and official badges (`Experimental`, `Beta`, `Next Preset`, `Config`).
 - **Custom collapsible categories**: Create, rename, collapse/expand, and delete custom categories; a plugin can belong to multiple categories.
 - **Per-category master switch**: Toggle all switchable plugins in a category on or off with one switch.
 - **Select & arrange mode**: Enter multi-select mode from the top-right toolbar to batch-delete categories, drag to reorder categories, drag to reorder plugins inside a category, or drag plugins directly into another category.

@@ -108,8 +108,8 @@ export function OrganizeDetailIllustration({ zh }: { readonly zh: boolean }): Re
     ? '在插件页新增“整理”标签页，支持状态筛选、拖拽归类与自定义折叠分组'
     : 'Adds an Organize tab to Plugins with status filters, drag-and-drop, and collapsible categories'
   const footer = zh
-    ? '支持鼠标左键拖拽或下拉菜单归类，同一插件可重复分组；桌面预设、Beta 插件与内置插件配置默认分好'
-    : 'Drag or use the menu to assign plugins across multiple categories; Desktop presets, Beta and core configs come ready'
+    ? '支持鼠标左键拖拽或下拉菜单归类，同一插件可重复分组；左侧按未分类、已分类、未启用排列'
+    : 'Drag or use the menu to assign plugins across multiple categories; left list sorts Uncategorized, Categorized, Disabled'
 
   return (
     <svg
@@ -178,12 +178,12 @@ export function OrganizeDetailIllustration({ zh }: { readonly zh: boolean }): Re
         <rect x="806" y="151" width="84" height="26" rx="8" fill="#4D6BFE" />
         <text x="848" y="168" textAnchor="middle" fontSize="12" fontWeight="600" fill="#FFFFFF">{zh ? '+ 新建类别' : '+ New'}</text>
 
-        {/* Expanded category 1: Desktop Presets */}
+        {/* Expanded category 1: Next Presets */}
         <rect x="516" y="187" width="374" height="86" rx="11" fill="#F8F9FD" stroke="#E2E7F4" strokeWidth="1.2" />
         <path d="M528 201l4 4 4-4" fill="none" stroke="#6374AF" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-        <text x="546" y="207" fontSize="13.5" fontWeight="600" fill="#202B49">{zh ? '桌面预设' : 'Desktop Presets'}</text>
-        <rect x={zh ? 608 : 656} y="194" width="22" height="17" rx="8.5" fill="#EEF1FF" />
-        <text x={zh ? 619 : 667} y="206" textAnchor="middle" fontSize="11" fontWeight="600" fill="#4D6BFE">3</text>
+        <text x="546" y="207" fontSize="13.5" fontWeight="600" fill="#202B49">{zh ? 'next 预设' : 'Next Presets'}</text>
+        <rect x={zh ? 614 : 636} y="194" width="22" height="17" rx="8.5" fill="#EEF1FF" />
+        <text x={zh ? 625 : 647} y="206" textAnchor="middle" fontSize="11" fontWeight="600" fill="#4D6BFE">3</text>
         <line x1="517" y1="218" x2="889" y2="218" stroke="#E8ECF7" strokeWidth="1" />
 
         {/* Row 1 inside Desktop Presets */}

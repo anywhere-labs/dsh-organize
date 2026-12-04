@@ -23,18 +23,21 @@ import {
   deleteCategory,
   DESKTOP_CATEGORY_ID,
   filterPlugins,
+  groupSidebarPlugins,
   insertPluginIntoCategory,
   itemPluginId,
   loadOrganizeState,
   MAX_SIDEBAR_WIDTH,
   MIN_SIDEBAR_WIDTH,
   movePluginBetweenCategories,
+  NEXT_PRESET_CATEGORY_ID,
   OFFICIAL_BUILTIN_CATEGORY_ID,
   ORGANIZE_ITEM_ID,
   ORGANIZE_PACKAGE_NAME,
   ORGANIZE_PANEL_ID,
   ORGANIZE_STATE_STORAGE_KEY,
   ORGANIZE_TAB_ID,
+  presetCategoryName,
   readOrganizeEnabled,
   readOrganizePlacement,
   readOrganizeSidebarWidth,
@@ -44,6 +47,7 @@ import {
   reorderCategories,
   reorderPluginInCategory,
   saveOrganizeState,
+  sortSidebarPlugins,
   syncPresetCategories,
   toggleCategoryCollapsed,
   togglePluginInCategory,
@@ -53,6 +57,7 @@ import {
   type StorageLike,
 } from '../src/client/store.ts'
 import { getOrganizeRuntime, registerOrganizePlugin } from '../src/client/desktop.tsx'
+import { detectNextEdition } from '../src/client/OrganizePanel.tsx'
 import { apply as applyStandalone } from '../src/client/index.ts'
 
 function createMemoryStorage(): StorageLike {
@@ -81,7 +86,42 @@ afterEach(() => {
 })
 
 describe('dsh-organize store and catalog', () => {
-  it('seeds Desktop presets, Beta plugins, and official built-in configurations by default', () => {
+  it('omits the next 预设 category on standard DSH and treats remote control as an ordinary bundle', () => {
+    const bundles: BundleInfo[] = [
+      makeBundle({ name: REMOTE_CONTROL_BUNDLE, enabled: true, meta: { title: '远程控制' } }),
+      makeBundle({ name: 'dsh-community-market', enabled: true }),
+      makeBundle({ name: 'community-weather', enabled: true, meta: { title: '天气插件' } }),
+    ]
+    const catalog = buildPluginCatalog({
+      bundles,
+      officialItems: [
+        { id: 'subagent', label: '子智能体' },
+        { id: 'shell', label: '终端' },
+      ],
+      desktopItems: [
+        { id: COMPUTER_USE_ITEM_ID, title: 'Computer Use（Next）', enabled: false },
+        { id: ORGANIZE_ITEM_ID, title: 'dsh-organize', enabled: true },
+      ],
+      betaBundleNames: [],
+      resolveText: text => String(text),
+    })
+
+    // Non-Next edition does not seed desktopIds or tag Remote Control as desktopBuiltin.
+    expect(catalog.seeds.desktopIds).toEqual([])
+    const remoteEntry = catalog.byId.get(bundlePluginId(REMOTE_CONTROL_BUNDLE))
+    expect(remoteEntry).toBeDefined()
+    expect(remoteEntry?.desktopBuiltin).toBe(false)
+    expect(catalog.byId.has(itemPluginId(COMPUTER_USE_ITEM_ID))).toBe(false)
+    expect(catalog.byId.has(itemPluginId(ORGANIZE_ITEM_ID))).toBe(false)
+
+    const state = createDefaultOrganizeState(true, catalog.seeds)
+    expect(state.categories.map(c => [c.id, c.name])).toEqual([
+      [BETA_CATEGORY_ID, 'Beta 插件'],
+      [OFFICIAL_BUILTIN_CATEGORY_ID, '内置插件配置'],
+    ])
+  })
+
+  it('seeds next 预设, Beta plugins, and official built-in configurations on Next edition', () => {
     const bundles: BundleInfo[] = [
       makeBundle({ name: REMOTE_CONTROL_BUNDLE, enabled: true, meta: { title: '远程控制' } }),
       makeBundle({ name: 'dsh-community-market', enabled: true }),
@@ -109,19 +149,22 @@ describe('dsh-organize store and catalog', () => {
         '@deepseek-ai/dsh-client-ui-sidechat',
       ],
       resolveText: text => String(text),
+      nextEdition: true,
     })
 
-    // Market bundles are excluded; all other desktop, official, beta, and community plugins are present.
+    // Market bundles are excluded; all other Next preset, official, beta, and community plugins are present.
     expect(catalog.byId.has(bundlePluginId('dsh-community-market'))).toBe(false)
     expect(catalog.byId.has(bundlePluginId('dshmarket'))).toBe(false)
     expect(catalog.byId.has(bundlePluginId('community-weather'))).toBe(true)
+    expect(catalog.byId.get(bundlePluginId(REMOTE_CONTROL_BUNDLE))?.desktopBuiltin).toBe(true)
 
-    const state = createDefaultOrganizeState(true, catalog.seeds)
+    const state = createDefaultOrganizeState(true, catalog.seeds, { nextEdition: true })
     expect(state.categories.map(c => [c.id, c.name])).toEqual([
-      [DESKTOP_CATEGORY_ID, '桌面预设'],
+      [NEXT_PRESET_CATEGORY_ID, 'next 预设'],
       [BETA_CATEGORY_ID, 'Beta 插件'],
       [OFFICIAL_BUILTIN_CATEGORY_ID, '内置插件配置'],
     ])
+    expect(presetCategoryName('desktop', false)).toBe('Next Presets')
     expect(state.categories[0]!.pluginIds).toEqual([
       bundlePluginId(REMOTE_CONTROL_BUNDLE),
       itemPluginId(COMPUTER_USE_ITEM_ID),
@@ -181,23 +224,48 @@ describe('dsh-organize store and catalog', () => {
     expect(state.categories.some(c => c.id === 'cat-favorites')).toBe(false)
   })
 
-  it('migrates legacy persisted state with layout field and old desktop preset title cleanly', () => {
+  it('migrates legacy desktop preset titles to next 预设 on Next edition and removes them on standard DSH', () => {
     const storage = createMemoryStorage()
     storage.setItem(ORGANIZE_STATE_STORAGE_KEY, JSON.stringify({
       version: 1,
       layout: 'cards',
       categories: [
         { id: DESKTOP_CATEGORY_ID, name: '内置插件', preset: 'desktop', pluginIds: [itemPluginId(ORGANIZE_ITEM_ID)] },
+        { id: OFFICIAL_BUILTIN_CATEGORY_ID, name: '内置插件配置', preset: 'official', pluginIds: [itemPluginId('shell')] },
       ],
-      dismissedPresetPlugins: {},
+      dismissedPresetPlugins: { [DESKTOP_CATEGORY_ID]: [bundlePluginId(REMOTE_CONTROL_BUNDLE)] },
     }))
-    const loaded = loadOrganizeState(true, {
+    const loadedNext = loadOrganizeState(true, {
       desktopIds: [itemPluginId(ORGANIZE_ITEM_ID)],
       betaIds: [],
-      officialIds: [],
-    }, storage)
-    expect(loaded.categories[0]?.name).toBe('桌面预设')
-    expect(loaded.categories[0]?.pluginIds).toEqual([itemPluginId(ORGANIZE_ITEM_ID)])
+      officialIds: [itemPluginId('shell')],
+    }, storage, { nextEdition: true })
+    expect(loadedNext.categories[0]?.name).toBe('next 预设')
+    expect(loadedNext.categories[0]?.pluginIds).toEqual([itemPluginId(ORGANIZE_ITEM_ID)])
+
+    // Legacy "桌面预设" also migrates to "next 预设" on Next edition, and is removed on non-Next edition.
+    storage.setItem(ORGANIZE_STATE_STORAGE_KEY, JSON.stringify({
+      version: 1,
+      categories: [
+        { id: DESKTOP_CATEGORY_ID, name: '桌面预设', preset: 'desktop', pluginIds: [bundlePluginId(REMOTE_CONTROL_BUNDLE)] },
+        { id: OFFICIAL_BUILTIN_CATEGORY_ID, name: '内置插件配置', preset: 'official', pluginIds: [itemPluginId('shell')] },
+      ],
+      dismissedPresetPlugins: { [DESKTOP_CATEGORY_ID]: [itemPluginId(COMPUTER_USE_ITEM_ID)] },
+    }))
+    const migratedNext = loadOrganizeState(true, {
+      desktopIds: [bundlePluginId(REMOTE_CONTROL_BUNDLE)],
+      betaIds: [],
+      officialIds: [itemPluginId('shell')],
+    }, storage, { nextEdition: true })
+    expect(migratedNext.categories[0]?.name).toBe('next 预设')
+
+    const loadedStandard = loadOrganizeState(true, {
+      desktopIds: [],
+      betaIds: [],
+      officialIds: [itemPluginId('shell')],
+    }, storage, { nextEdition: false })
+    expect(loadedStandard.categories.map(c => c.id)).toEqual([OFFICIAL_BUILTIN_CATEGORY_ID])
+    expect(loadedStandard.dismissedPresetPlugins[DESKTOP_CATEGORY_ID]).toBeUndefined()
   })
 
   it('respects dismissed preset plugins on reload while still seeding newly discovered presets', () => {
@@ -290,6 +358,84 @@ describe('dsh-organize store and catalog', () => {
     expect(filterPlugins(catalog.entries, 'enabled', '终端').map(e => e.rawId)).toEqual(['shell'])
   })
 
+  it('orders left-sidebar plugins as uncategorized -> categorized -> disabled and reacts to category changes', () => {
+    const catalog = buildPluginCatalog({
+      bundles: [
+        makeBundle({ name: 'alpha-uncat-on', enabled: true, meta: { title: 'Alpha Enabled Uncategorized' } }),
+        makeBundle({ name: 'beta-cat-on', enabled: true, meta: { title: 'Beta Enabled Categorized' } }),
+        makeBundle({ name: 'gamma-uncat-off', enabled: false, meta: { title: 'Gamma Disabled Uncategorized' } }),
+        makeBundle({ name: 'delta-cat-off', enabled: false, meta: { title: 'Delta Disabled Categorized' } }),
+        makeBundle({ name: 'zeta-uncat-on', enabled: true, meta: { title: 'Zeta Enabled Uncategorized' } }),
+      ],
+      officialItems: [{ id: 'shell', label: '终端' }],
+      betaBundleNames: ['beta-cat-on', 'delta-cat-off'],
+      resolveText: text => String(text),
+    })
+
+    let state = createDefaultOrganizeState(true, catalog.seeds)
+    // Initially:
+    // - enabled uncategorized: alpha-uncat-on, zeta-uncat-on
+    // - enabled categorized: shell (in official), beta-cat-on (in beta)
+    // - disabled: gamma-uncat-off (uncategorized), delta-cat-off (categorized in beta)
+    expect(sortSidebarPlugins(catalog.entries, state).map(e => e.rawId)).toEqual([
+      'alpha-uncat-on',
+      'zeta-uncat-on',
+      'shell',
+      'beta-cat-on',
+      'gamma-uncat-off',
+      'delta-cat-off',
+    ])
+
+    expect(groupSidebarPlugins(catalog.entries, state).map(g => [g.key, g.entries.map(e => e.rawId)])).toEqual([
+      ['uncategorized', ['alpha-uncat-on', 'zeta-uncat-on']],
+      ['categorized', ['shell', 'beta-cat-on']],
+      ['disabled', ['gamma-uncat-off', 'delta-cat-off']],
+    ])
+
+    // Categorizing alpha-uncat-on immediately moves it from uncategorized -> categorized.
+    const created = addCategory(state, '常用工具', [bundlePluginId('alpha-uncat-on')], () => 'cat-fav')!
+    state = created.state
+    expect(groupSidebarPlugins(catalog.entries, state).map(g => [g.key, g.entries.map(e => e.rawId)])).toEqual([
+      ['uncategorized', ['zeta-uncat-on']],
+      ['categorized', ['shell', 'beta-cat-on', 'alpha-uncat-on']],
+      ['disabled', ['gamma-uncat-off', 'delta-cat-off']],
+    ])
+
+    // Works cleanly with status filters too.
+    const enabledOnly = filterPlugins(catalog.entries, 'enabled', '')
+    expect(groupSidebarPlugins(enabledOnly, state).map(g => g.key)).toEqual(['uncategorized', 'categorized'])
+    const disabledOnly = filterPlugins(catalog.entries, 'disabled', '')
+    expect(groupSidebarPlugins(disabledOnly, state).map(g => [g.key, g.entries.map(e => e.rawId)])).toEqual([
+      ['disabled', ['gamma-uncat-off', 'delta-cat-off']],
+    ])
+  })
+
+  it('detects Next edition from Next-specific slots or beta bundles and returns false on standard DSH', () => {
+    const makeCtx = (slotMap: Record<string, readonly unknown[]>): OrganizeClientContext => ({
+      slots: {
+        register: () => () => {},
+        entries: (name: string) => slotMap[name] ?? [],
+      },
+      locale: { bind: () => (k: string) => k, resolveText: () => '' },
+      remote: { $on: () => () => {}, pluginManager: {} as any },
+      on: () => () => {},
+    })
+
+    // Standard DSH has only official items and no plugins.group beta slot.
+    expect(detectNextEdition(makeCtx({
+      'plugins.item': [{ options: { id: 'shell' } }, { options: { id: 'subagent' } }],
+    }))).toBe(false)
+
+    // Next edition registers plugins.group id='beta' or desktop-next-computer-use item/hidden item.
+    expect(detectNextEdition(makeCtx({
+      'plugins.group': [{ options: { id: 'beta' } }],
+    }))).toBe(true)
+    expect(detectNextEdition(makeCtx({
+      'plugins.item.hidden': [{ options: { key: COMPUTER_USE_ITEM_ID } }],
+    }))).toBe(true)
+    expect(detectNextEdition(makeCtx({}), ['@deepseek-ai/dsh-im-bundle'])).toBe(true)
+  })
+
   it('persists enabled and placement state cleanly in storage', () => {
     const storage = createMemoryStorage()
     expect(readOrganizeEnabled(storage)).toBe(true)
@@ -311,9 +457,7 @@ describe('dsh-organize store and catalog', () => {
       betaIds: [bundlePluginId('@deepseek-ai/dsh-im-bundle')],
       officialIds: [itemPluginId('shell'), itemPluginId('subagent')],
     }
-    let state = createDefaultOrganizeState(true, seeds)
-
-    // Reorder categories: move official built-in before desktop presets.
+    let state = createDefaultOrganizeState(true, seeds, { nextEdition: true })
     state = reorderCategories(state, OFFICIAL_BUILTIN_CATEGORY_ID, DESKTOP_CATEGORY_ID, 'before')
     expect(state.categories.map(c => c.id)).toEqual([
       OFFICIAL_BUILTIN_CATEGORY_ID,
@@ -530,7 +674,7 @@ describe('registerOrganizePlugin and standalone slot registration', () => {
       desktopIds: [bundlePluginId(REMOTE_CONTROL_BUNDLE)],
       betaIds: [bundlePluginId('@deepseek-ai/dsh-im-bundle')],
       officialIds: [itemPluginId('shell')],
-    })
+    }, { nextEdition: true })
     const withCustom = addCategory(initial, '临时分组', [], () => 'cat-temp')!.state
     const afterBatch = deleteCategories(withCustom, [OFFICIAL_BUILTIN_CATEGORY_ID, 'cat-temp'])
     expect(afterBatch.categories.map(category => category.id)).toEqual([
