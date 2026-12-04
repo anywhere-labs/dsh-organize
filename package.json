@@ -65,6 +65,7 @@
   },
   "scripts": {
     "build": "tsdown && node scripts/verify-client-externals.mjs",
+    "prepare": "tsdown && node scripts/verify-client-externals.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check": "pnpm run build && pnpm run typecheck && pnpm run test",

@@ -29,6 +29,14 @@ Or via the DSH CLI:
 dsh plugin add @agents-anywhere/dsh-organize
 ```
 
+You can also install directly from GitHub in **Plugins → Add plugin** or via the CLI:
+
+```bash
+dsh plugin add https://github.com/anywhere-labs/dsh-organize
+```
+
+Installing from Git runs the package's `prepare` build script locally. Because pnpm ≥10 blocks Git dependency `prepare` scripts by default, approve the build prompt on the first attempt (**Allow these scripts and retry** in the DSH UI, or add the printed key to `allowBuilds` in your profile's `pnpm-workspace.yaml` and re-run).
+
 For local development, build first (`pnpm run build`) and install the local repository path in DSH.
 
 ## Development

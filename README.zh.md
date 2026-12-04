@@ -29,6 +29,14 @@
 dsh plugin add @agents-anywhere/dsh-organize
 ```
 
+也可以直接从 GitHub 仓库安装（在 **插件 → 添加插件** 中输入仓库地址，或使用 CLI）：
+
+```bash
+dsh plugin add https://github.com/anywhere-labs/dsh-organize
+```
+
+从 Git 安装会在本机执行 `prepare` 构建脚本。pnpm ≥10 默认会先拦截 Git 依赖的构建脚本：在 DSH 界面点击 **允许这些脚本并重试**（或按 CLI 提示将其加入 profile 的 `pnpm-workspace.yaml` 的 `allowBuilds` 后重试）即可完成编译安装。
+
 本地调试时先执行 `pnpm run build`，然后在 DSH 中直接添加本地仓库绝对路径即可。
 
 ## 本地开发
