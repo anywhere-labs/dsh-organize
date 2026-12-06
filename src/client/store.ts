@@ -792,41 +792,46 @@ export function buildPluginCatalog({
   const officialIds: string[] = []
   const seen = new Set<string>()
 
-  // 1. Next preset built-in bundle (Remote Control) — only tagged & seeded on Next edition.
-  const remoteBundle = nextEdition ? bundles.find(pkg => pkg.name === REMOTE_CONTROL_BUNDLE) : undefined
-  if (remoteBundle) {
-    const id = bundlePluginId(remoteBundle.name)
+  const pushNextPresetBundle = (pkg: BundleInfo): void => {
+    const id = bundlePluginId(pkg.name)
+    if (seen.has(id)) return
     seen.add(id)
     desktopIds.push(id)
-    const resolvedTitle = remoteBundle.meta?.title === undefined
-      ? remoteBundle.name
-      : resolveText(remoteBundle.meta.title) || remoteBundle.name
-    const resolvedDescription = remoteBundle.meta?.description === undefined
-      ? (remoteBundle.description || undefined)
-      : (resolveText(remoteBundle.meta.description) || remoteBundle.description || undefined)
-    const statusIssue = bundleStatusIssue(remoteBundle)
+    const resolvedTitle = pkg.meta?.title === undefined
+      ? pkg.name
+      : resolveText(pkg.meta.title) || pkg.name
+    const resolvedDescription = pkg.meta?.description === undefined
+      ? (pkg.description || undefined)
+      : (resolveText(pkg.meta.description) || pkg.description || undefined)
+    const statusIssue = bundleStatusIssue(pkg)
     entries.push({
       id,
       kind: 'bundle',
-      rawId: remoteBundle.name,
+      rawId: pkg.name,
       title: resolvedTitle,
       ...(resolvedDescription ? { description: resolvedDescription } : {}),
-      ...(remoteBundle.meta?.icon ? { icon: remoteBundle.meta.icon } : {}),
-      enabled: remoteBundle.enabled,
+      ...(pkg.meta?.icon ? { icon: pkg.meta.icon } : {}),
+      enabled: pkg.enabled,
       builtin: false,
       desktopBuiltin: true,
       beta: false,
       experimental: false,
       ...(statusIssue ? { statusIssue } : {}),
-      ...(remoteBundle.readOnlyReason !== undefined ? { readOnlyReason: remoteBundle.readOnlyReason } : {}),
-      ...(remoteBundle.error !== undefined ? { error: remoteBundle.error } : {}),
+      ...(pkg.readOnlyReason !== undefined ? { readOnlyReason: pkg.readOnlyReason } : {}),
+      ...(pkg.error !== undefined ? { error: pkg.error } : {}),
     })
   }
 
-  // 2. Next preset feature items (Computer Use (Next), dsh-organize) — only included on Next edition.
+  // 1. Next preset built-in bundles & feature items — only tagged & seeded on Next edition.
+  const remoteBundle = nextEdition ? bundles.find(pkg => pkg.name === REMOTE_CONTROL_BUNDLE) : undefined
+  const organizeBundle = nextEdition ? bundles.find(pkg => pkg.name === ORGANIZE_PACKAGE_NAME) : undefined
+  if (remoteBundle) pushNextPresetBundle(remoteBundle)
+
+  // 2. Next preset feature items (Computer Use (Next), legacy embedded dsh-organize) — only included on Next edition.
   if (nextEdition) {
     for (const item of desktopItems) {
       if (!item.id) continue
+      if (organizeBundle && item.id === ORGANIZE_ITEM_ID) continue
       const id = itemPluginId(item.id)
       if (seen.has(id)) continue
       seen.add(id)
@@ -844,6 +849,7 @@ export function buildPluginCatalog({
         experimental: false,
       })
     }
+    if (organizeBundle) pushNextPresetBundle(organizeBundle)
   }
 
   // 3. Official built-in configuration items (`plugins.item`: subagent, web-search, agent-loop, shell).
@@ -870,7 +876,7 @@ export function buildPluginCatalog({
   // 4. Beta group bundles & all other visible bundles.
   const visibleBundles = bundles.filter(pkg => {
     if (HIDDEN_BUNDLES.has(pkg.name) || MARKET_BUNDLES.has(pkg.name)) return false
-    if (nextEdition && pkg.name === REMOTE_CONTROL_BUNDLE) return false
+    if (nextEdition && (pkg.name === REMOTE_CONTROL_BUNDLE || pkg.name === ORGANIZE_PACKAGE_NAME)) return false
     if (!desktop && DESKTOP_ONLY_BUNDLES.has(pkg.name)) return false
     const anyRowRunning = pkg.rows.some((row: unknown) => (row as { readonly enabled?: boolean }).enabled === true)
     const listedByDefault = pkg.listedByDefault !== false || pkg.enabled || pkg.installed || anyRowRunning || betaSet.has(pkg.name)

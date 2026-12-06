@@ -9,7 +9,7 @@ import {
   PluginArtworkTerminal,
   type IconProps,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { COMPUTER_USE_ITEM_ID, ORGANIZE_ITEM_ID, type OrganizePluginEntry } from './store.ts'
+import { COMPUTER_USE_ITEM_ID, ORGANIZE_ITEM_ID, ORGANIZE_PACKAGE_NAME, type OrganizePluginEntry } from './store.ts'
 
 export type CustomItemArtworkRenderer = (rawId: string, size: number) => ReactNode | undefined
 
@@ -124,6 +124,7 @@ export function PluginEntryArtwork({ entry, size = 28, renderItemArtwork }: {
       />
     )
   }
+  if (entry.rawId === ORGANIZE_PACKAGE_NAME) return <OrganizePluginArtwork size={size} />
   return <PluginArtworkDefault size={size} />
 }
 

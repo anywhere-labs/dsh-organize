@@ -89,6 +89,7 @@ describe('dsh-organize store and catalog', () => {
   it('omits the next 预设 category on standard DSH and treats remote control as an ordinary bundle', () => {
     const bundles: BundleInfo[] = [
       makeBundle({ name: REMOTE_CONTROL_BUNDLE, enabled: true, meta: { title: '远程控制' } }),
+      makeBundle({ name: ORGANIZE_PACKAGE_NAME, enabled: true, meta: { title: '插件整理' } }),
       makeBundle({ name: 'dsh-community-market', enabled: true }),
       makeBundle({ name: 'community-weather', enabled: true, meta: { title: '天气插件' } }),
     ]
@@ -106,11 +107,14 @@ describe('dsh-organize store and catalog', () => {
       resolveText: text => String(text),
     })
 
-    // Non-Next edition does not seed desktopIds or tag Remote Control as desktopBuiltin.
+    // Non-Next edition does not seed desktopIds or tag Remote Control / Organize as desktopBuiltin.
     expect(catalog.seeds.desktopIds).toEqual([])
     const remoteEntry = catalog.byId.get(bundlePluginId(REMOTE_CONTROL_BUNDLE))
     expect(remoteEntry).toBeDefined()
     expect(remoteEntry?.desktopBuiltin).toBe(false)
+    const organizeEntry = catalog.byId.get(bundlePluginId(ORGANIZE_PACKAGE_NAME))
+    expect(organizeEntry).toBeDefined()
+    expect(organizeEntry?.desktopBuiltin).toBe(false)
     expect(catalog.byId.has(itemPluginId(COMPUTER_USE_ITEM_ID))).toBe(false)
     expect(catalog.byId.has(itemPluginId(ORGANIZE_ITEM_ID))).toBe(false)
 
@@ -181,6 +185,30 @@ describe('dsh-organize store and catalog', () => {
       itemPluginId('agent-loop'),
       itemPluginId('shell'),
     ])
+
+    // When loaded as a bundled standalone package on Next edition, @agents-anywhere/dsh-organize itself
+    // is tagged and seeded into next 预设 in place of the legacy item:dsh-organize entry.
+    const standaloneCatalog = buildPluginCatalog({
+      bundles: [
+        ...bundles,
+        makeBundle({ name: ORGANIZE_PACKAGE_NAME, enabled: true, meta: { title: '插件整理' } }),
+      ],
+      officialItems: [{ id: 'shell', label: '终端' }],
+      desktopItems: [
+        { id: COMPUTER_USE_ITEM_ID, title: 'Computer Use（Next）', enabled: false },
+        { id: ORGANIZE_ITEM_ID, title: 'dsh-organize', enabled: true },
+      ],
+      betaBundleNames: [],
+      resolveText: text => String(text),
+      nextEdition: true,
+    })
+    expect(standaloneCatalog.seeds.desktopIds).toEqual([
+      bundlePluginId(REMOTE_CONTROL_BUNDLE),
+      itemPluginId(COMPUTER_USE_ITEM_ID),
+      bundlePluginId(ORGANIZE_PACKAGE_NAME),
+    ])
+    expect(standaloneCatalog.byId.get(bundlePluginId(ORGANIZE_PACKAGE_NAME))?.desktopBuiltin).toBe(true)
+    expect(standaloneCatalog.byId.has(itemPluginId(ORGANIZE_ITEM_ID))).toBe(false)
   })
 
   it('supports custom categories, duplicate grouping across categories, collapse, rename and delete', () => {
