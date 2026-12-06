@@ -9,7 +9,7 @@ import {
   PluginArtworkTerminal,
   type IconProps,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { ORGANIZE_ITEM_ID, type OrganizePluginEntry } from './store.ts'
+import { COMPUTER_USE_ITEM_ID, ORGANIZE_ITEM_ID, type OrganizePluginEntry } from './store.ts'
 
 export type CustomItemArtworkRenderer = (rawId: string, size: number) => ReactNode | undefined
 
@@ -35,6 +35,31 @@ export function OrganizePluginArtwork({ size = 36 }: { readonly size?: number })
       </g>
       <defs>
         <linearGradient id="dsh-org-grad" x1="7" y1="7" x2="29" y2="29" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#54ECE7" />
+          <stop offset="1" stopColor="#658EFF" />
+        </linearGradient>
+      </defs>
+    </svg>
+  )
+}
+
+/** Gradient Computer Use glyph matching DSH Desktop's Computer Use (Next) artwork. */
+export function ComputerUsePluginArtwork({ size = 36 }: { readonly size?: number }): ReactNode {
+  return (
+    <svg width={size} height={size} viewBox="0 0 36 36" fill="none" aria-hidden="true">
+      <g stroke="url(#dsh-org-cua-grad)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M14.9 7.93L15.73 11.01" />
+        <path d="M24.29 10.4L22.02 12.66" />
+        <path d="M8.03 14.77L11.14 15.6" />
+        <path d="M10.53 24.15L12.79 21.89" />
+        <path
+          d="M17.38 17.23L28.01 20.53L22.74 22.7L20.61 27.86Z"
+          fill="url(#dsh-org-cua-grad)"
+          fillOpacity="0.2"
+        />
+      </g>
+      <defs>
+        <linearGradient id="dsh-org-cua-grad" x1="8" y1="8" x2="28" y2="28" gradientUnits="userSpaceOnUse">
           <stop stopColor="#54ECE7" />
           <stop offset="1" stopColor="#658EFF" />
         </linearGradient>
@@ -82,6 +107,7 @@ export function PluginEntryArtwork({ entry, size = 28, renderItemArtwork }: {
     const custom = renderItemArtwork?.(entry.rawId, size)
     if (custom !== undefined) return custom
     if (entry.rawId === ORGANIZE_ITEM_ID) return <OrganizePluginArtwork size={size} />
+    if (entry.rawId === COMPUTER_USE_ITEM_ID) return <ComputerUsePluginArtwork size={size} />
     const BuiltinArtwork = resolveOfficialItemArtwork(entry.rawId)
     return <BuiltinArtwork size={size} />
   }
