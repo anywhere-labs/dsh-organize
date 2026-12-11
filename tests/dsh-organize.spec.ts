@@ -7,7 +7,7 @@ vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => new Proxy({}, {
   get: (_, name) => String(name),
 }))
 
-import type { OrganizeClientContext } from '../src/client/context.ts'
+import { listBundlesCompat, type OrganizeClientContext } from '../src/client/context.ts'
 import {
   addCategory,
   assignPluginToCategory,
@@ -727,11 +727,40 @@ describe('DSH 0.2.2+ manifest and runtime compatibility', () => {
       meta: { title: string }
     }
     expect(manifest.name).toBe('@agents-anywhere/dsh-organize')
-    expect(manifest.engines.dsh).toBe('>=0.2.2-rc.3 <0.3.0-0')
+    expect(manifest.engines.dsh).toBe('>=0.2.2-rc.3 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0')
     expect(manifest.peerDependencies['@deepseek-ai/dsh-client-ui-primitives']).toBe(manifest.engines.dsh)
     expect(manifest.dsh.client.inject).toContain('@deepseek-ai/dsh-api-remotes')
     expect(zhLocale.meta.title).not.toBe(manifest.name)
     expect(enLocale.meta.title).not.toBe(manifest.name)
+  })
+
+  it('calls listBundles with options on DSH 0.3.x and falls back to 0-arg on DSH 0.2.x strict gateway', async () => {
+    const sample = [makeBundle({ name: '@deepseek-ai/dsh-im-bundle', enabled: true })]
+    const calls030: unknown[][] = []
+    const res030 = await listBundlesCompat({
+      listBundles: async (...args: unknown[]) => {
+        calls030.push(args)
+        if (args.length !== 1) throw new Error('client api: pluginManager/listBundles expected 1 argument(s), got 0')
+        return { ok: true as const, value: sample }
+      },
+      setBundleEnabled: async () => ({ ok: true as const, value: {} }),
+      setPluginEnabled: async () => ({ ok: true as const, value: {} }),
+    })
+    expect(calls030).toEqual([[{}]])
+    expect(res030).toEqual({ ok: true, value: sample })
+
+    const calls023: unknown[][] = []
+    const res023 = await listBundlesCompat({
+      listBundles: async (...args: unknown[]) => {
+        calls023.push(args)
+        if (args.length !== 0) throw new Error('client api: pluginManager/listBundles expected 0 argument(s), got 1')
+        return { ok: true as const, value: sample }
+      },
+      setBundleEnabled: async () => ({ ok: true as const, value: {} }),
+      setPluginEnabled: async () => ({ ok: true as const, value: {} }),
+    })
+    expect(calls023).toEqual([[{}], []])
+    expect(res023).toEqual({ ok: true, value: sample })
   })
 
   it('only accesses @deepseek-ai/dsh-client-ui-primitives exports compatible with DSH 0.2.2-rc.3+ (or guarded optional 0.2.3+ icons)', () => {

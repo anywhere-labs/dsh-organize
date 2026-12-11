@@ -29,7 +29,7 @@ export interface OrganizeClientContext {
   readonly remote: {
     $on(event: any, listener: () => void): () => void
     readonly pluginManager: {
-      listBundles(): Promise<OrganizeRpcResult<BundleInfo[]>>
+      listBundles(options?: Record<string, unknown>): Promise<OrganizeRpcResult<BundleInfo[]>>
       listPlugins?(): Promise<OrganizeRpcResult<PluginInfo[]>>
       setBundleEnabled(name: string, enabled: boolean): Promise<OrganizeRpcResult<OrganizeChangeResult>>
       setPluginEnabled(entryId: any, enabled: boolean): Promise<OrganizeRpcResult<OrganizeChangeResult>>
@@ -37,4 +37,32 @@ export interface OrganizeClientContext {
   }
   on(event: any, listener: () => void): () => void
   get?(key: string): unknown
+}
+
+const listBundlesArity = new WeakMap<object, 0 | 1>()
+
+/**
+ * Call `remote.pluginManager.listBundles` across both DSH 0.2.x (strict 0-arg gateway)
+ * and DSH 0.3.x+ (strict 1-arg `ListBundlesOptions` gateway).
+ */
+export async function listBundlesCompat(
+  pluginManager: OrganizeClientContext['remote']['pluginManager'] | undefined,
+): Promise<OrganizeRpcResult<BundleInfo[]> | undefined> {
+  const fn = pluginManager?.listBundles as ((...args: unknown[]) => Promise<OrganizeRpcResult<BundleInfo[]>>) | undefined
+  if (typeof fn !== 'function' || !pluginManager) return undefined
+  const preferred = listBundlesArity.get(pluginManager) ?? 1
+  try {
+    return preferred === 1 ? await fn.call(pluginManager, {}) : await fn.call(pluginManager)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : ''
+    if (preferred === 1 && /expected 0 (?:business )?argument/i.test(message)) {
+      listBundlesArity.set(pluginManager, 0)
+      return await fn.call(pluginManager)
+    }
+    if (preferred === 0 && /expected 1 (?:business )?argument/i.test(message)) {
+      listBundlesArity.set(pluginManager, 1)
+      return await fn.call(pluginManager, {})
+    }
+    throw error
+  }
 }

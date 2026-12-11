@@ -5,12 +5,16 @@ import type { BundleInfo } from '@deepseek-ai/dsh-api-remotes/client'
 const HIDDEN_BUNDLES = new Set([
   '@deepseek-ai/dsh-base',
   '@deepseek-ai/dsh-web-app',
+  '@deepseek-ai/dsh-desktop-host',
   '@deepseek-ai/dsh-headless',
   '@deepseek-ai/dsh-sdk-app',
+  '@deepseek-ai/dsh-sdk-preset',
   '@deepseek-ai/dsh-acp-app',
   '@deepseek-ai/dsh-sdk-minimal',
   '@deepseek-ai/dsh-experimental-tool-worktree',
   '@deepseek-ai/dsh-cua-mcp',
+  '@deepseek-ai/dsh-client-ui-environment',
+  '@deepseek-ai/dsh-client-ui-exec-host',
 ])
 
 const DESKTOP_ONLY_BUNDLES = new Set(['@deepseek-ai/dsh-office-frame-forwarding-bundle'])
@@ -35,8 +39,11 @@ export const EXPERIMENTAL_BUNDLES: ReadonlySet<string> = new Set([
   '@deepseek-ai/dsh-experimental-ralph-bundle',
   '@deepseek-ai/dsh-experimental-plugin-market-bundle',
   '@deepseek-ai/dsh-experimental-liveshare',
+  '@deepseek-ai/dsh-session-auto-resume',
   '@deepseek-ai/dsh-deepseek-chat-import',
   '@deepseek-ai/dsh-client-ui-connectors',
+  '@deepseek-ai/dsh-client-ui-environment',
+  '@deepseek-ai/dsh-client-ui-exec-host',
   '@deepseek-ai/dsh-office-frame-forwarding-bundle',
 ])
 
@@ -875,7 +882,7 @@ export function buildPluginCatalog({
 
   // 4. Beta group bundles & all other visible bundles.
   const visibleBundles = bundles.filter(pkg => {
-    if (HIDDEN_BUNDLES.has(pkg.name) || MARKET_BUNDLES.has(pkg.name)) return false
+    if ((HIDDEN_BUNDLES.has(pkg.name) && !betaSet.has(pkg.name)) || MARKET_BUNDLES.has(pkg.name)) return false
     if (nextEdition && (pkg.name === REMOTE_CONTROL_BUNDLE || pkg.name === ORGANIZE_PACKAGE_NAME)) return false
     if (!desktop && DESKTOP_ONLY_BUNDLES.has(pkg.name)) return false
     const anyRowRunning = pkg.rows.some((row: unknown) => (row as { readonly enabled?: boolean }).enabled === true)

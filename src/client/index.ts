@@ -6,7 +6,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { BundleInfo } from '@deepseek-ai/dsh-api-remotes/client'
-import type { OrganizeClientContext } from './context.ts'
+import { listBundlesCompat, type OrganizeClientContext } from './context.ts'
 import { OrganizePanel } from './OrganizePanel.tsx'
 import {
   OrganizeDisplayOptions,
@@ -127,11 +127,11 @@ export function apply(ctx: Context): void {
     // even when client-hmr did not drop the bundle or the Host awaits a restart.
     let requestSeq = 0
     const verifyActive = (): void => {
-      const listBundles = clientCtx.remote?.pluginManager?.listBundles
-      if (typeof listBundles !== 'function') return
+      const pluginManager = clientCtx.remote?.pluginManager
+      if (typeof pluginManager?.listBundles !== 'function') return
       const seq = ++requestSeq
-      void listBundles().then(result => {
-        if (disposed || seq !== requestSeq || !result.ok) return
+      void listBundlesCompat(pluginManager).then(result => {
+        if (disposed || seq !== requestSeq || !result?.ok) return
         syncFromBundles(result.value)
       }).catch(() => {})
     }

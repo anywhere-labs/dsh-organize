@@ -36,7 +36,7 @@ import {
   Tooltip,
   type MenuEntry,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { OrganizeClientContext } from './context.ts'
+import { listBundlesCompat, type OrganizeClientContext } from './context.ts'
 import { readOfficialBundles } from './snapshot.ts'
 import { DragGripIcon, PluginEntryArtwork, type CustomItemArtworkRenderer } from './artwork.tsx'
 import {
@@ -344,8 +344,8 @@ export function OrganizePanel({
     let disposed = false
     const pluginManager = context.remote?.pluginManager
     const loadBundles = typeof pluginManager?.listBundles === 'function'
-      ? pluginManager.listBundles().then((result: { ok: true; value: BundleInfo[] } | { ok: false; error: { message: string } }) => {
-        if (!disposed && result.ok) setBundles(result.value)
+      ? listBundlesCompat(pluginManager).then(result => {
+        if (!disposed && result?.ok) setBundles(result.value)
       }).catch(() => {})
       : Promise.resolve()
     const loadComputerUse = typeof pluginManager?.listPlugins === 'function'
